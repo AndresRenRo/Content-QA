@@ -354,6 +354,15 @@ const FONT_DISPLAY = "'Space Grotesk', sans-serif";
 function normalizeKw(str) {
   return str.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
 }
+// Extrae el texto visible de un HTML pegado, separando párrafos, celdas, títulos y saltos
+// (Google Docs no deja espacios entre bloques y las palabras se pegaban entre sí).
+function htmlToText(html) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  doc.querySelectorAll("style, script, title, meta").forEach(n => n.remove());
+  doc.querySelectorAll("br").forEach(n => n.replaceWith("\n"));
+  doc.querySelectorAll("p, div, li, td, th, tr, h1, h2, h3, h4, h5, h6, blockquote, section, article, table").forEach(n => n.append("\n"));
+  return (doc.body ? doc.body.textContent : "").replace(/[ \t ]+/g, " ").replace(/\n\s*\n+/g, "\n\n").trim();
+}
 function catLink(url) {
   if (url.includes("/proveedor-juegos/")) return "Proveedor";
   if (url.includes("/casino/grupo/")) return "Casino";
@@ -413,9 +422,7 @@ function QATool() {
     if (html && html.includes("href")) {
       setArticleRaw(html);
       setPasteMode("rich");
-      const tmp = document.createElement("div");
-      tmp.innerHTML = html;
-      setArticleText(tmp.innerText || tmp.textContent || "");
+      setArticleText(htmlToText(html));
       if (editorRef.current) editorRef.current.innerHTML = html;
     } else {
       setArticleRaw(plain);
