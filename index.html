@@ -437,22 +437,71 @@ function QATool() {
   }, []);
 
   /* ── KEYWORDS ── */
-  const keywords = useMemo(() => kwInput.split("\n").map(l => l.trim()).filter(Boolean), [kwInput]);
+  // Cada línea: "keyword", "keyword: 3-5", "keyword 3-5" o "keyword: 2" (rango opcional)
+  const keywords = useMemo(() => kwInput.split("\n").map(l => l.trim()).filter(Boolean).map(line => {
+    const m = line.match(/^(.*?)[\s:]+(\d+)(?:\s*[-–]\s*(\d+))?$/);
+    if (m && m[1].trim()) {
+      const min = parseInt(m[2], 10);
+      const max = m[3] !== undefined ? parseInt(m[3], 10) : min;
+      return { kw: m[1].trim().replace(/:$/, ""), min, max };
+    }
+    return { kw: line, min: null, max: null };
+  }), [kwInput]);
+  const articleWords = useMemo(() => {
+    const t = articleText.trim();
+    return t ? t.split(/\s+/).length : 0;
+  }, [articleText]);
   const kwResults = useMemo(() => {
     if (!keywords.length || !articleText.trim()) return null;
-    const na = normalizeKw(articleText);
-    return keywords.map(kw => {
+    const na = " " + normalizeKw(articleText) + " ";
+    return keywords.map(({ kw, min, max }) => {
       const nkw = normalizeKw(kw);
-      return {
-        kw,
-        found: nkw ? na.includes(nkw) : false
-      };
+      let count = 0;
+      if (nkw) {
+        // coincidencia de palabra completa, sin acentos ni mayúsculas
+        const needle = " " + nkw + " ";
+        let i = na.indexOf(needle);
+        while (i !== -1) {
+          count++;
+          i = na.indexOf(needle, i + needle.length - 1);
+        }
+      }
+      let status = count > 0 ? "ok" : "missing";
+      if (min !== null) status = count < min ? count === 0 ? "missing" : "low" : count > max ? "high" : "ok";
+      return { kw, min, max, count, status, found: count > 0 };
     });
   }, [keywords, articleText]);
   const kwFound = kwResults ? kwResults.filter(r => r.found) : [];
   const kwMissing = kwResults ? kwResults.filter(r => !r.found) : [];
+  const kwOut = kwResults ? kwResults.filter(r => r.status === "low" || r.status === "high") : [];
+  const kwHasRanges = keywords.some(k => k.min !== null);
   const kwTotal = kwResults ? kwResults.length : 0;
-  const kwPct = kwTotal ? Math.round(kwFound.length / kwTotal * 100) : 0;
+  const kwPct = kwTotal ? Math.round(kwResults.filter(r => r.status === "ok").length / kwTotal * 100) : 0;
+  const kwColor = s => s === "ok" ? C.accent : s === "high" ? C.warning : C.danger;
+  const kwRow = (r, i, list, color) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    style: {
+      padding: "6px 0",
+      borderBottom: i < list.length - 1 ? "1px solid rgba(255,255,255,0.06)" : "none",
+      fontSize: 13,
+      color,
+      display: "flex",
+      justifyContent: "space-between",
+      gap: 12
+    }
+  }, /*#__PURE__*/React.createElement("span", null, r.kw), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: kwColor(r.status),
+      fontWeight: 600,
+      whiteSpace: "nowrap"
+    }
+  }, r.count, r.min !== null && /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.textMuted,
+      fontWeight: 400,
+      marginLeft: 6
+    }
+  }, "(", r.min === r.max ? r.min : `${r.min}-${r.max}`, ")", r.status === "low" ? " ▼" : r.status === "high" ? " ▲" : "")));
 
   /* ── ENLACES ── */
   const links = useMemo(() => linksInput.split("\n").map(l => l.trim()).filter(l => l.length > 0), [linksInput]);
@@ -535,7 +584,7 @@ function QATool() {
   }, keywords.length)), /*#__PURE__*/React.createElement("textarea", {
     value: kwInput,
     onChange: e => setKwInput(e.target.value),
-    placeholder: "una keyword por línea\nmejores casinos online\ntragamonedas gratis...",
+    placeholder: "una keyword por línea (rango opcional)\nmejores casinos online\ntrx: 55-82\ncasino trx 20-30...",
     spellCheck: false,
     style: {
       ...taStyle,
@@ -682,7 +731,29 @@ function QATool() {
       color: C.textMuted,
       marginLeft: 6
     }
-  }, "faltan"))), /*#__PURE__*/React.createElement("span", {
+  }, "faltan")), kwHasRanges && /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: kwOut.length > 0 ? C.warning : C.accent,
+      fontWeight: 700,
+      fontSize: 20
+    }
+  }, kwOut.length), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.textMuted,
+      marginLeft: 6
+    }
+  }, "fuera de rango")), /*#__PURE__*/React.createElement("span", null, /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.text,
+      fontWeight: 700,
+      fontSize: 20
+    }
+  }, articleWords.toLocaleString("es-MX")), /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: C.textMuted,
+      marginLeft: 6
+    }
+  }, "palabras"))), /*#__PURE__*/React.createElement("span", {
     style: {
       fontFamily: FONT_DISPLAY,
       fontSize: 28,
@@ -722,15 +793,7 @@ function QATool() {
       letterSpacing: "1.5px",
       marginBottom: 12
     }
-  }, "✕ Faltan"), kwMissing.map((r, i) => /*#__PURE__*/React.createElement("div", {
-    key: i,
-    style: {
-      padding: "6px 0",
-      borderBottom: i < kwMissing.length - 1 ? "1px solid rgba(255,107,107,0.1)" : "none",
-      fontSize: 13,
-      color: "#FFB4B4"
-    }
-  }, r.kw))), /*#__PURE__*/React.createElement("div", {
+  }, "✕ Faltan"), kwMissing.map((r, i) => kwRow(r, i, kwMissing, "#FFB4B4"))), /*#__PURE__*/React.createElement("div", {
     style: {
       background: C.accentDim,
       border: "1px solid rgba(0,212,170,0.2)",
@@ -746,15 +809,7 @@ function QATool() {
       letterSpacing: "1.5px",
       marginBottom: 12
     }
-  }, "✓ Encontradas"), kwFound.map((r, i) => /*#__PURE__*/React.createElement("div", {
-    key: i,
-    style: {
-      padding: "6px 0",
-      borderBottom: i < kwFound.length - 1 ? "1px solid rgba(0,212,170,0.08)" : "none",
-      fontSize: 13,
-      color: "rgba(0,212,170,0.8)"
-    }
-  }, r.kw)), kwFound.length === 0 && /*#__PURE__*/React.createElement("div", {
+  }, "✓ Encontradas · veces en el texto"), kwFound.map((r, i) => kwRow(r, i, kwFound, "rgba(0,212,170,0.8)")), kwFound.length === 0 && /*#__PURE__*/React.createElement("div", {
     style: {
       color: C.textMuted,
       fontSize: 12,
